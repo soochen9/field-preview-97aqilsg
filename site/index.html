@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'self'; frame-src 'self'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; manifest-src data:; worker-src blob:">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f4f7fb">
+  <link rel="icon" href="data:,">
+  <title>限时体验</title>
+  <style>
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+    body{font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#162e4c;background:#f4f7fb}
+    [hidden]{display:none!important}
+    button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none;border:0}
+    :focus-visible{outline:3px solid #7aaefa;outline-offset:2px}
+    #stage,#overlay,iframe{position:fixed;inset:0;width:100%;height:100%;height:100dvh}
+    iframe{display:block;border:0;background:white}
+    #stage,#overlay{display:grid;place-items:center;z-index:2;padding:20px;
+      padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right))
+        max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));overflow:auto}
+    #stage{background:#f4f7fb;text-align:center}
+    #stage section{max-width:350px}
+    svg{color:#1763df;background:#e3eeff;padding:12px;border-radius:18px}
+    h1,h2{margin:12px 0 6px;line-height:1.4;font-size:21px}
+    p{font-size:14px;color:#556d8a;margin:0 0 18px}
+    #overlay{background:rgba(14,35,65,.43)}
+    #sheet{padding:22px;width:min(100%,370px);background:white;border-radius:18px;box-shadow:0 15px 50px #12335b29}
+    #sheet h2{margin:0 0 8px}
+    .action{display:block;min-height:46px;text-align:center;line-height:1.5;border-radius:10px;
+      padding:11px 15px;background:#1763df;color:white;font-size:15px;font-weight:600}
+    #again{margin:auto;padding-inline:30px}
+    #apk,#close{margin-top:10px;width:100%}
+    #apk{background:#eaf2ff;color:#1257c5}
+    #apk[aria-disabled=true]{opacity:.6;pointer-events:none}
+    #close{color:#536a83;background:transparent}
+    #help{margin:10px 0 0;font-size:13px}
+  </style>
+</head>
+<body>
+  <main id="stage" role="status">
+    <section>
+      <svg width="58" height="58" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <rect x="6" y="13" width="20" height="15" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 19v4"/>
+      </svg>
+      <h1 id="heading">正在打开体验版</h1>
+      <p id="message">首次打开需要下载体验文件，请稍候。</p>
+      <noscript>请在支持 JavaScript 的浏览器中打开完整链接。</noscript>
+      <button type="button" id="again" class="action" hidden>重新加载</button>
+    </section>
+  </main>
+  <div id="overlay" hidden>
+    <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="label">
+      <h2 id="label">下载到手机</h2>
+      <p>建议优先使用网页版。下载内容只包含演示样例，不含你刚才填写的记录。请妥善保管下载的文件。</p>
+      <a class="action" id="html">下载离线网页</a>
+      <a class="action" id="apk" href="#prepare">准备安卓安装包</a>
+      <p id="help" role="status"></p>
+      <button type="button" class="action" id="close">返回体验</button>
+    </section>
+  </div>
+  <script>
+    (() => {
+      'use strict'
+      const $ = id => document.getElementById(id)
+      const deadline = Date.parse('2026-12-27T17:10:00.000Z')
+      const compatibility = '部分鸿蒙机型不支持 APK，尚未验证你的设备是否兼容。无法安装时请使用网页版。'
+      const request = new AbortController()
+      let key, doc, app, timer, pending = false, ended = false
+      let htmlName, apkName
+
+      function show(title, message, retry = false) {
+        $('heading').textContent = title
+        $('message').textContent = message
+        $('again').hidden = !retry
+        $('stage').hidden = false
+      }
+      function release(link) {
+        if (link.protocol === 'blob:') URL.revokeObjectURL(link.href)
+        link.removeAttribute('href')
+        link.removeAttribute('download')
+      }
+      function expired() {
+        if (!ended && Number.isFinite(deadline) && Date.now() < deadline) return false
+        if (!ended) {
+          ended = true
+          clearTimeout(timer)
+          request.abort()
+          app?.remove()
+          app = key = doc = null
+          $('overlay').hidden = true
+          release($('html'))
+          release($('apk'))
+          document.title = '限时体验'
+          show('本次体验已结束', '体验链接已过期，请联系发送人获取新的链接。')
+        }
+        return true
+      }
+      function schedule() {
+        clearTimeout(timer)
+        if (!expired()) timer = setTimeout(schedule, Math.min(2147483647, deadline - Date.now()))
+      }
+      async function read(file) {
+        const res = await fetch(file, {
+          mode: 'same-origin', redirect: 'error', cache: 'no-store', credentials: 'omit',
+          referrerPolicy: 'no-referrer', signal: request.signal
+        })
+        if (!res.ok) throw new Error('Unavailable')
+        const data = new Uint8Array(await res.arrayBuffer())
+        if (data.length < 29 || expired()) throw new Error('Unavailable')
+        return crypto.subtle.decrypt({ name: 'AES-GCM', iv: data.subarray(0,12), tagLength: 128 }, key, data.subarray(12))
+      }
+      function setFile(link, bytes, mime, filename) {
+        link.download = filename
+        link.href = URL.createObjectURL(new Blob([bytes], { type: mime }))
+      }
+      function close() {
+        $('overlay').hidden = true
+        if (app) { app.removeAttribute('inert'); app.focus() }
+      }
+      function menu(event) {
+        if (!app || event.source !== app.contentWindow || event.origin !== location.origin ||
+            event.data?.type !== 'oa-download' || expired()) return
+        if (!$('html').hasAttribute('href')) setFile($('html'), doc, 'text/html;charset=utf-8', htmlName)
+        $('help').textContent = compatibility
+        app.setAttribute('inert', '')
+        $('overlay').hidden = false
+        $('html').focus()
+      }
+      async function downloadApk(event) {
+        const link = $('apk')
+        if (expired()) { event.preventDefault(); return }
+        if (link.protocol === 'blob:') return
+        event.preventDefault()
+        if (pending) return
+        pending = true
+        link.setAttribute('aria-disabled', 'true')
+        link.textContent = '正在准备安装包…'
+        try {
+          const apk = await read('./android.bin')
+          if (expired()) return
+          setFile(link, apk, 'application/vnd.android.package-archive', apkName)
+          link.textContent = '下载安卓安装包'
+          $('help').textContent = '已准备好，请再点一次下载。' + compatibility
+        } catch {
+          link.textContent = '重新准备安装包'
+          $('help').textContent = '暂时无法获取安装包，请重试或下载离线网页。'
+        } finally {
+          pending = false
+          link.removeAttribute('aria-disabled')
+        }
+      }
+      async function start() {
+        if (expired()) return
+        if (window.top !== window.self || !window.isSecureContext || !window.crypto?.subtle) {
+          show('请使用系统浏览器', '请在手机浏览器中打开完整的 HTTPS 体验链接。')
+          return
+        }
+        const fragment = location.hash.slice(1)
+        if (!/^[\w-]{43}$/.test(fragment)) {
+          show('需要完整体验链接', '请重新扫描原始二维码，或复制包含 # 及其后全部字符的链接。')
+          return
+        }
+        try {
+          const raw = Uint8Array.from(atob(fragment.replace(/-/g, '+').replace(/_/g, '/') + '='), c => c.charCodeAt(0))
+          key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt'])
+          raw.fill(0)
+          const bytes = await read('./web.bin')
+          if (expired()) return
+          doc = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+          app = document.createElement('iframe')
+          app.title = '体验版'
+          app.referrerPolicy = 'no-referrer'
+          app.setAttribute('sandbox','allow-same-origin allow-scripts allow-forms allow-modals allow-downloads')
+          app.addEventListener('load', () => {
+            if (expired()) return
+            const inner = app.contentDocument
+            const meta = name => inner.querySelector('meta[name="' + name + '"]')?.content || ''
+            const brand = (meta('application-name') || inner.title || '网页').replace(/[^\p{L}\p{N}]/gu,'').replace(/(?:离线)?体验版.*$/,'').slice(0,40)
+            const filename = meta('android-download')
+            htmlName = brand + '体验版.html'
+            apkName = /^[a-z0-9][a-z0-9_-]{0,95}\.apk$/i.test(filename) ? filename : 'demo.apk'
+            document.title = brand + '体验版'
+            app.title = document.title
+            $('stage').hidden = true
+          }, { once: true })
+          app.srcdoc = doc
+          document.body.append(app)
+        } catch {
+          if (!expired()) show('暂时无法打开', '请检查网络，或用系统浏览器重新打开完整体验链接。', true)
+        }
+      }
+      $('again').onclick = () => location.reload()
+      $('html').onclick = e => { if (expired()) e.preventDefault() }
+      $('apk').onclick = downloadApk
+      $('close').onclick = close
+      $('overlay').onclick = e => { if (e.target === $('overlay')) close() }
+      window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('overlay').hidden) close() })
+      window.addEventListener('message', menu)
+      window.addEventListener('hashchange', () => location.reload())
+      window.addEventListener('pageshow', schedule)
+      document.addEventListener('visibilitychange', schedule)
+      schedule()
+      start()
+    })()
+  </script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+name: Publish temporary preview
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '10 17 27 12 *'
+    - cron: '55 17 27 12 *'
+    - cron: '10 17 28 12 *'
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: preview
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Limit deployment to the trial period
+        shell: bash
+        run: |
+          mkdir published
+          if [ "$(date -u +%s)" -ge "$(date -u -d '2026-12-27T17:10:00.000Z' +%s)" ]; then
+            echo '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>体验结束</title><h2>本次体验已结束</h2>' > published/index.html
+          else
+            cp site/index.html site/web.bin site/android.bin published/
+          fi
+          cp site/robots.txt published/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: published
+          retention-days: 1
+      - id: deployment
+        uses: actions/deploy-pages@v5
