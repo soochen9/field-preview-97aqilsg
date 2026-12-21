@@ -28,18 +28,22 @@ jobs:
       - name: Limit deployment to the trial period
         shell: bash
         run: |
-          mkdir -p published/v2
+          mkdir -p published/v2 published/v3
           if [ "$(date -u +%s)" -ge "$(date -u -d '2026-12-27T17:10:00.000Z' +%s)" ]; then
             echo '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="robots" content="noindex"><title>体验结束</title><h2>本次体验已结束</h2>' > published/index.html
             cp published/index.html published/v2/index.html
+            cp published/index.html published/v3/index.html
           else
             # Previously opened landing pages still request the original filenames.
             cp site/web.bin site/android.bin published/
             for kind in web android; do
               cp "site/$kind.bin" "published/v2/$kind-$GITHUB_SHA.bin"
+              cp "site/$kind.bin" "published/v3/$kind-$GITHUB_SHA.bin"
+              # Cached v2 entry pages may still reference the prior bundle paths.
+              cp "site/$kind.bin" "published/v2/$kind-658852c8bea342cd0e8d8c98c1aa4e935709bb63.bin"
             done
-            for prefix in '' 'v2/'; do
-              relative='v2/'
+            for prefix in '' 'v2/' 'v3/'; do
+              relative='v3/'
               if [ -n "$prefix" ]; then relative=''; fi
               sed -e "s|[.]/web[.]bin|./${relative}web-$GITHUB_SHA.bin|g" \
                   -e "s|[.]/android[.]bin|./${relative}android-$GITHUB_SHA.bin|g" \
